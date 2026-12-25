@@ -23,6 +23,17 @@ def get_rotationMatrix_from_vectors(u: ArrayLike, v: ArrayLike) -> NDArray[np.fl
     c = np.dot(u, v)
     s = np.linalg.norm(w)
 
+    # Parallel vectors have no orthogonal vector, so the formula below would divide by zero
+    if s == 0:
+        if c >= 0:
+            return np.eye(3)
+        # Opposite vectors are half a turn apart, around any axis which is orthogonal to them
+        helper = np.zeros(3)
+        helper[np.argmin(np.abs(u))] = 1
+        axis = np.cross(u, helper)
+        axis = axis / np.linalg.norm(axis)
+        return 2 * np.outer(axis, axis) - np.eye(3)
+
     # Now, we compute rotation matrix from rodrigues formula
     # https://en.wikipedia.org/wiki/Rodrigues%27_rotation_formula
     # https://math.stackexchange.com/questions/180418/calculate-rotation-matrix-to-align-vector-a-to-vector-b-in-3d
@@ -174,7 +185,8 @@ def rodrigues_rot(P: ArrayLike, n0: ArrayLike, n1: ArrayLike) -> NDArray[np.floa
                 P[i] * np.cos(theta) + np.cross(k, P[i]) * np.sin(theta) + k * np.dot(k, P[i]) * (1 - np.cos(theta))
             )
     else:
-        P_rot = P
+        # Same or opposite normals, which have no k to rotate around
+        P_rot = P.dot(get_rotationMatrix_from_vectors(n0, n1).T)
     return P_rot
 
 
