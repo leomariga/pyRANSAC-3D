@@ -57,6 +57,18 @@ def test_rotation_matrix_turns_around_the_axis_shared_by_both_vectors() -> None:
     np.testing.assert_allclose(rotation.dot(axis), axis, atol=1e-12)
 
 
+@pytest.mark.parametrize("u", [[0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [0.6, 0.0, 0.8]])
+@pytest.mark.parametrize("sign", [1.0, -1.0])
+def test_rotation_matrix_handles_parallel_and_opposite_vectors(u: list[float], sign: float) -> None:
+    v = sign * np.asarray(u)
+
+    rotation = pyrsc.get_rotationMatrix_from_vectors(u, v)
+
+    np.testing.assert_allclose(rotation.dot(u), v, atol=1e-12)
+    np.testing.assert_allclose(rotation.dot(rotation.T), np.eye(3), atol=1e-12)
+    np.testing.assert_allclose(np.linalg.det(rotation), 1.0)
+
+
 def test_convex_hull_keeps_only_the_corners_of_the_cloud() -> None:
     # A square with a point in the middle of each edge and one inside, so only the 4 corners of
     # the square are real corners of the hull
@@ -193,6 +205,19 @@ def test_rodrigues_rot_does_nothing_when_both_normals_are_the_same() -> None:
     rotated = pyrsc.rodrigues_rot(points, [0.0, 0.0, 1.0], [0.0, 0.0, 1.0])
 
     np.testing.assert_array_equal(rotated, points)
+
+
+def test_rodrigues_rot_turns_the_points_around_when_the_normals_are_opposite() -> None:
+    points = np.asarray([[0.0, 0.0, 1.0], [1.0, 2.0, 3.0]])
+
+    rotated = pyrsc.rodrigues_rot(points, [0.0, 0.0, 1.0], [0.0, 0.0, -1.0])
+
+    # The normal itself has to end on the opposite one, and so does the height of every point
+    np.testing.assert_allclose(rotated[0], [0.0, 0.0, -1.0], atol=1e-12)
+    np.testing.assert_allclose(rotated[:, 2], -points[:, 2])
+
+    # Rotating back gives the original points
+    np.testing.assert_allclose(pyrsc.rodrigues_rot(rotated, [0.0, 0.0, -1.0], [0.0, 0.0, 1.0]), points)
 
 
 def test_estimate_normals_finds_the_normal_of_a_plane() -> None:
