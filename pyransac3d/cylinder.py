@@ -4,7 +4,7 @@ from collections.abc import Callable
 import numpy as np
 from numpy.typing import NDArray
 
-from .aux_functions import rodrigues_rot
+from .aux_functions import _circumcircle
 from .fit_results import CylinderResult
 from .fit_state import FitState
 
@@ -51,6 +51,8 @@ class Cylinder:
         """
         Find the parameters (axis and radius) defining a cylinder.
 
+        Each candidate uses the circumcircle in the sample plane. Duplicate or collinear samples are skipped.
+
         :param pts: 3D point cloud as a numpy array (N,3).
         :param thresh: Threshold distance from the cylinder hull which is considered inlier.
         :param maxIteration: Number of maximum iteration which RANSAC will loop over.
@@ -81,52 +83,10 @@ class Cylinder:
             id_samples = random.sample(range(0, n_points), 3)
             pt_samples = pts[id_samples]
 
-            # We have to find the plane equation described by those 3 points
-            # We find first 2 vectors that are part of this plane
-            # A = pt2 - pt1
-            # B = pt3 - pt1
-
-            vecA = pt_samples[1, :] - pt_samples[0, :]
-            vecA_norm = vecA / np.linalg.norm(vecA)
-            vecB = pt_samples[2, :] - pt_samples[0, :]
-            vecB_norm = vecB / np.linalg.norm(vecB)
-
-            # Now we compute the cross product of vecA and vecB to get vecC which is normal to the plane
-            vecC = np.cross(vecA_norm, vecB_norm)
-            # Avoid parallel vectors (division by zero error)
-            if np.any(vecC) == False:
+            candidate = _circumcircle(pt_samples)
+            if candidate is None:
                 continue
-            vecC = vecC / np.linalg.norm(vecC)
-
-            # Now we calculate the rotation of the points with rodrigues equation
-            P_rot = rodrigues_rot(pt_samples, vecC, [0, 0, 1])
-
-            # Find center from 3 points
-            # http://paulbourke.net/geometry/circlesphere/
-            # Find lines that intersect the points
-            # Slope:
-            ma = 0
-            mb = 0
-            while ma == 0:
-                ma = (P_rot[1, 1] - P_rot[0, 1]) / (P_rot[1, 0] - P_rot[0, 0])
-                mb = (P_rot[2, 1] - P_rot[1, 1]) / (P_rot[2, 0] - P_rot[1, 0])
-                if ma == 0:
-                    P_rot = np.roll(P_rot, -1, axis=0)
-                else:
-                    break
-
-            # Calulate the center by verifying intersection of each orthogonal line
-            p_center_x = (
-                ma * mb * (P_rot[0, 1] - P_rot[2, 1])
-                + mb * (P_rot[0, 0] + P_rot[1, 0])
-                - ma * (P_rot[1, 0] + P_rot[2, 0])
-            ) / (2 * (mb - ma))
-            p_center_y = -1 / (ma) * (p_center_x - (P_rot[0, 0] + P_rot[1, 0]) / 2) + (P_rot[0, 1] + P_rot[1, 1]) / 2
-            p_center = [p_center_x, p_center_y, P_rot[0, 2]]
-            radius = np.linalg.norm(p_center - P_rot[0, :])
-
-            # Remake rodrigues rotation
-            center = rodrigues_rot(p_center, [0, 0, 1], vecC)[0]
+            center, vecC, radius = candidate
 
             # Distance from a point to a line
             pt_id_inliers = []  # list of inliers ids

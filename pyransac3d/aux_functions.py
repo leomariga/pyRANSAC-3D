@@ -2,6 +2,33 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 
+def _circumcircle(
+    samples: NDArray[np.float64],
+) -> tuple[NDArray[np.float64], NDArray[np.float64], float] | None:
+    """Return the center, oriented normal and radius, or None for a degenerate triple."""
+    origin, second, third = np.asarray(samples, dtype=float)
+    a, b = second - origin, third - origin
+    length_a, length_b = np.linalg.norm(a), np.linalg.norm(b)
+    if length_a == 0 or length_b == 0:
+        return None
+
+    # Build a local frame in the sample plane. The cross product of unit
+    # chords measures angular separation independently of the cloud scale.
+    u, direction = a / length_a, b / length_b
+    normal = np.cross(u, direction)
+    sine = np.linalg.norm(normal)
+    if sine <= np.finfo(float).eps:
+        return None
+    normal /= sine
+    v = np.cross(normal, u)
+
+    # Equidistance from the three points fixes the projection of the
+    # center offset onto each unit chord to half that chord's length.
+    x = length_a / 2
+    y = (length_b / 2 - x * np.dot(u, direction)) / sine
+    return origin + x * u + y * v, normal, float(np.hypot(x, y))
+
+
 def get_rotationMatrix_from_vectors(u: ArrayLike, v: ArrayLike) -> NDArray[np.float64]:
     """
     Create a rotation matrix that rotates the space from a 3D vector `u` to a 3D vector `v`
