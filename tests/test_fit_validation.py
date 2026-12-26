@@ -1,4 +1,6 @@
 import random
+from itertools import permutations
+from unittest.mock import patch
 
 import numpy as np
 import pytest
@@ -36,3 +38,28 @@ def test_fit_accepts_a_cloud_with_exactly_the_sample_size(shape_class: type, min
     points = np.random.default_rng(0).normal(size=(minimum, 3))
 
     shape_class().fit(points, maxIteration=1)
+
+
+@pytest.mark.parametrize("shape_class", [pyrsc.Circle, pyrsc.Cylinder])
+def test_vertical_chord_in_either_sample_order(shape_class: type) -> None:
+    # The first or second chord can be vertical, even for a well-conditioned triangle.
+    points = np.array([[5.0, -2.0, 7.0], [5.0, 6.0, 7.0], [-1.0, 6.0, 7.0]])
+    for order in permutations(range(3)):
+        with patch("random.sample", return_value=list(order)), np.errstate(divide="raise", invalid="raise"):
+            center, axis, radius, inliers = shape_class().fit(points, thresh=1e-10, maxIteration=1)
+        np.testing.assert_allclose(center, [2.0, 2.0, 7.0], atol=1e-12)
+        np.testing.assert_allclose(np.abs(axis), [0.0, 0.0, 1.0], atol=1e-12)
+        assert radius == pytest.approx(5.0)
+        np.testing.assert_array_equal(inliers, [0, 1, 2])
+
+
+@pytest.mark.parametrize("shape_class", [pyrsc.Circle, pyrsc.Cylinder])
+def test_skip_degenerate_samples_before_tilted_circle(shape_class: type) -> None:
+    points = np.array([[0, 0, 0], [0, 0, 0], [1, 0, 1], [2, 0, 2], [0, 2, 0]], dtype=float)
+    samples = [[0, 1, 4], [0, 2, 3], [0, 3, 4]]
+    with patch("random.sample", side_effect=samples), np.errstate(divide="raise", invalid="raise"):
+        center, axis, radius, inliers = shape_class().fit(points, thresh=1e-10, maxIteration=3)
+    np.testing.assert_allclose(center, [1.0, 1.0, 1.0])
+    np.testing.assert_allclose(axis, [-1, 0, 1] / np.sqrt(2))
+    assert radius == pytest.approx(np.sqrt(3))
+    np.testing.assert_array_equal(inliers, [0, 1, 3, 4])
